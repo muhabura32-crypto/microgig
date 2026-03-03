@@ -1,0 +1,328 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+// Enums
+enum UserRole {
+  USER
+  REQUESTER
+  ADMIN
+  MODERATOR
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  BANNED
+  PENDING
+}
+
+enum TaskStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  EXPIRED
+}
+
+enum TaskSource {
+  LOOTABLY
+  ADGATE
+  REVU
+  CPX
+  BITLABS
+  POLLFISH
+  HIDEOUT
+  INTERNAL
+}
+
+enum TaskType {
+  SURVEY
+  APP_INSTALL
+  VIDEO
+  SIGNUP
+  SOCIAL_FOLLOW
+  SOCIAL_LIKE
+  SOCIAL_SHARE
+  REVIEW
+  DATA_ENTRY
+  IMAGE_LABEL
+  TRANSLATION
+  CONTENT_CREATION
+  OTHER
+}
+
+enum ProofType {
+  NONE
+  TEXT
+  SCREENSHOT
+  URL
+  AUTO
+}
+
+enum SubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  DISPUTED
+}
+
+enum TransactionType {
+  EARNING
+  WITHDRAWAL
+  BONUS
+  REFERRAL
+  REFUND
+}
+
+enum TransactionStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum WithdrawalMethod {
+  FLUTTERWAVE
+  PAYSTACK
+  MPESA
+  AIRTEL
+  MTN
+  USDT
+  BANK_TRANSFER
+}
+
+// Models
+model User {
+  id                String    @id @default(auto()) @map("_id") @db.ObjectId
+  email             String    @unique
+  username          String    @unique
+  password          String
+  role              UserRole  @default(USER)
+  status            UserStatus @default(ACTIVE)
+  country           String    @default("NG")
+  phone             String?
+  avatar            String?
+  referrerId        String?   @db.ObjectId
+  referrer          User?     @relation("ReferralRelation", fields: [referrerId], references: [id])
+  referrees         User[]    @relation("ReferralRelation")
+  referralCode      String    @unique
+  referralEarnings  Float     @default(0)
+  balance           Float     @default(0)
+  lifetimeEarnings  Float     @default(0)
+  totalTasks        Int       @default(0)
+  successRate       Float     @default(100)
+  kycStatus         String    @default("none")
+  kycDocuments      Json?
+  lastLoginAt       DateTime?
+  emailVerified     Boolean   @default(false)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  tasks             Task[]    @relation("UserTasks")
+  submissions       TaskSubmission[] @relation("UserSubmissions")
+  reviews           Review[]
+  wallets           Wallet[]
+  transactions      Transaction[]
+
+  @@index([email])
+  @@index([username])
+  @@index([country])
+}
+
+model Task {
+  id              String      @id @default(auto()) @map("_id") @db.ObjectId
+  source          TaskSource
+  externalId      String?
+  title           String
+  description     String?
+  instructions    String?
+  taskType        TaskType
+  payout          Float
+  currency        String      @default("USD")
+  country         String?
+  category        String?
+  requirements    Json?
+  proofType       ProofType   @default(NONE)
+  proofRequired   Boolean     @default(false)
+  estimatedTime   Int?
+  completionUrl   String?
+  thumbnailUrl    String?
+  status          TaskStatus  @default(ACTIVE)
+  dailyCap        Int?
+  totalCap        Int?
+  completedCount  Int         @default(0)
+  approvalRate    Float       @default(100)
+  priority        Int         @default(0)
+  isFeatured      Boolean     @default(false)
+  startsAt        DateTime?
+  expiresAt       DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  requesterId     String?     @db.ObjectId
+
+  submissions     TaskSubmission[]
+  categories      TaskCategory[]
+
+  @@index([source])
+  @@index([taskType])
+  @@index([country])
+  @@index([status])
+  @@index([payout])
+}
+
+model TaskCategory {
+  id          String  @id @default(auto()) @map("_id") @db.ObjectId
+  name        String  @unique
+  slug        String  @unique
+  description String?
+  icon        String?
+  color       String?
+  taskCount   Int     @default(0)
+  tasks       Task[]
+
+  @@index([slug])
+}
+
+model TaskSubmission {
+  id            String            @id @default(auto()) @map("_id") @db.ObjectId
+  taskId        String            @db.ObjectId
+  task          Task              @relation(fields: [taskId], references: [id])
+  userId        String            @db.ObjectId
+  user          User              @relation("UserSubmissions", fields: [userId], references: [id])
+  status        SubmissionStatus  @default(PENDING)
+  proofData     Json?
+  proofText     String?
+  proofImageUrl String?
+  externalRef   String?
+  payout        Float
+  reviewedBy    String?           @db.ObjectId
+  reviewer      User?             @relation("ReviewerRelation", fields: [reviewedBy], references: [id])
+  reviewedAt    DateTime?
+  rejectReason  String?
+  disputeReason String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([taskId])
+  @@index([userId])
+  @@index([status])
+}
+
+model Transaction {
+  id          String            @id @default(auto()) @map("_id") @db.ObjectId
+  userId      String            @db.ObjectId
+  user        User              @relation(fields: [userId], references: [id])
+  type        TransactionType
+  amount      Float
+  currency    String            @default("USD")
+  status      TransactionStatus @default(PENDING)
+  gateway     String?
+  reference   String?           @unique
+  externalRef String?
+  description String?
+  metadata    Json?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@index([userId])
+  @@index([type])
+  @@index([status])
+}
+
+model Wallet {
+  id           String            @id @default(auto()) @map("_id") @db.ObjectId
+  userId       String            @db.ObjectId
+  user         User              @relation(fields: [userId], references: [id])
+  method       WithdrawalMethod
+  details      Json
+  isDefault    Boolean           @default(false)
+  isVerified  Boolean           @default(false)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@unique([userId, method])
+  @@index([userId])
+}
+
+model Provider {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  name        String   @unique
+  slug        String   @unique
+  type        String
+  apiKey      String?
+  apiSecret   String?
+  webhookSecret String?
+  baseUrl     String?
+  isActive    Boolean  @default(true)
+  config      Json?
+  healthStatus String  @default("unknown")
+  lastSyncAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model ProviderOffer {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  providerId    String   @db.ObjectId
+  provider      Provider @relation(fields: [providerId], references: [id])
+  externalId    String
+  title         String
+  description   String?
+  payout        Float
+  country       String?
+  category      String?
+  requirements  Json?
+  trackingUrl   String?
+  thumbnailUrl  String?
+  isActive      Boolean  @default(true)
+  lastFetchedAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+
+  @@unique([providerId, externalId])
+  @@index([providerId])
+}
+
+model Setting {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  key       String   @unique
+  value     Json
+  type      String   @default("string")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId     String?
+  action     String
+  entity     String?
+  entityId   String?
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+model Review {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  userId      String   @db.ObjectId
+  user        User     @relation(fields: [userId], references: [id])
+  rating      Int
+  comment     String?
+  isPublic    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([userId])
+}
